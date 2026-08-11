@@ -1,7 +1,7 @@
 // PluginManagerMod.cs
 // 作者：35117+Deepseek-v4-falsh-0731
 // 插件功能、使用方法与编译方式详见仓库 README.md。
-// 版本 v26.8.11.11.1
+// 版本 v26.8.11.2
 
 using System;
 using System.Collections.Generic;
@@ -16,7 +16,7 @@ using UnityEngine;
 
 namespace PluginManagerMod
 {
-    [BepInPlugin("com.trae.pluginmanager", "PluginManager 插件管理", "26.8.11.11.1")]
+    [BepInPlugin("com.trae.pluginmanager", "PluginManager 插件管理", "26.8.11.2")]
     public class PluginManagerPlugin : BaseUnityPlugin
     {
         internal static PluginManagerPlugin instance;
