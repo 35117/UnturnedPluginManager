@@ -1,7 +1,7 @@
 // PluginManagerMod.cs
 // 作者：35117+Deepseek-v4-falsh-0731
 // 插件功能、使用方法与编译方式详见仓库 README.md。
-// 版本 v26.8.11.2
+// 版本 v26.8.11.3
 
 using System;
 using System.Collections.Generic;
@@ -16,7 +16,7 @@ using UnityEngine;
 
 namespace PluginManagerMod
 {
-    [BepInPlugin("com.trae.pluginmanager", "PluginManager 插件管理", "26.8.11.2")]
+    [BepInPlugin("com.trae.pluginmanager", "PluginManager 插件管理", "26.8.11.3")]
     public class PluginManagerPlugin : BaseUnityPlugin
     {
         internal static PluginManagerPlugin instance;
@@ -169,6 +169,11 @@ namespace PluginManagerMod
             }
             try
             {
+                if (!IsElementAlive(parent))
+                {
+                    LogError("挂载插件管理窗口失败: 目标 UI 容器已失效");
+                    return false;
+                }
                 parent.AddChild(container);
                 return true;
             }
@@ -177,6 +182,55 @@ namespace PluginManagerMod
                 LogError("挂载插件管理窗口失败: " + exception.Message);
                 return false;
             }
+        }
+
+        // 检查任意 Sleek 元素底层的 uGUI gameObject 是否仍然有效
+        // （游戏 UI 重建后旧引用仍存在，但底层 gameObject 已被销毁置空）
+        private static bool IsElementAlive(ISleekElement element)
+        {
+            if (element == null)
+            {
+                return false;
+            }
+            try
+            {
+                if (element is SleekWrapper)
+                {
+                    ISleekProxyImplementation implementation = ((SleekWrapper)element).GetProxyImplementation();
+                    if (implementation == null)
+                    {
+                        return false;
+                    }
+                    object gameObjectValue = GetImplementationGameObject(implementation);
+                    return gameObjectValue != null;
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // 反射获取 uGUI 实现的 gameObject 字段值（遍历类型链）
+        private static object GetImplementationGameObject(ISleekProxyImplementation implementation)
+        {
+            Type implType = implementation.GetType();
+            while (implType != null && implType != typeof(object))
+            {
+                PropertyInfo prop = implType.GetProperty("gameObject", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (prop != null)
+                {
+                    return prop.GetValue(implementation, null);
+                }
+                FieldInfo field = implType.GetField("<gameObject>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (field != null)
+                {
+                    return field.GetValue(implementation);
+                }
+                implType = implType.BaseType;
+            }
+            return null;
         }
 
         public static void CloseIfOpen()
@@ -195,7 +249,10 @@ namespace PluginManagerMod
                 return;
             }
             IsOpen = false;
-            container.AnimateOutOfView(0f, -1f);
+            if (container != null && IsContainerAlive())
+            {
+                container.AnimateOutOfView(0f, -1f);
+            }
             openContext = EOpenContext.None;
             if (pickerBox != null)
             {
@@ -318,6 +375,32 @@ namespace PluginManagerMod
             pickerData = null;
             // 注意：entryButton/entryButtonParent、pauseButton/pauseButtonParent 保留，
             // 由对应的 TryAdd 方法根据容器比对自动重新注入
+        }
+
+        // 检查插件管理容器底层的 uGUI gameObject 是否仍然有效。
+        // 游戏 UI 重建（进入地图/暂停菜单切换/返回主菜单等）会销毁旧 UI 树，
+        // 但插件的静态引用仍然指向旧对象，此时其底层 gameObject 已被置空。
+        private static bool IsContainerAlive()
+        {
+            if (container == null)
+            {
+                return false;
+            }
+            try
+            {
+                // SleekWrapper.GetProxyImplementation() 返回底层 uGUI 实现（GlazierProxy_uGUI）
+                ISleekProxyImplementation implementation = container.GetProxyImplementation();
+                if (implementation == null)
+                {
+                    return false;
+                }
+                object gameObjectValue = GetImplementationGameObject(implementation);
+                return gameObjectValue != null;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         // 确保创意工坊界面中存在“插件管理”按钮（容器重建后自动重新添加）
@@ -528,7 +611,14 @@ namespace PluginManagerMod
         {
             if (container != null)
             {
-                return true;
+                // 游戏 UI 重建（进入地图/暂停菜单切换等）可能销毁了容器底层的 uGUI 对象，
+                // 此时引用仍在但 gameObject 已失效，必须重建，否则后续操作会抛空引用。
+                if (IsContainerAlive())
+                {
+                    return true;
+                }
+                LogInfo("检测到插件管理容器已被游戏销毁，正在重建界面");
+                ResetAll();
             }
 
             // 容器不在此处挂载，由 OpenFromWorkshop/OpenFromPauseMenu 挂到对应的 UI 根
